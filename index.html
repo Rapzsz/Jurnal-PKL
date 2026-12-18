@@ -1,0 +1,51 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Jurnal PKL</title><style>
+*{box-sizing:border-box}body{margin:0;font:16px/1.5 sans-serif;background:#fbfcfe;color:#172554}
+header{background:#1e3a8a;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+h1{font:700 22px serif;margin:0}h2{font-size:15px;margin:0 0 4px}
+.box{padding:16px}input,textarea,button{font:inherit;width:100%;padding:11px;margin-bottom:10px;border:1px solid #b6c2e2;border-radius:6px;background:#fff;color:inherit}
+button{background:#1e3a8a;color:#fff;border:0}button.alt{background:#e4e9f7;color:#1e3a8a}button:disabled{opacity:.5}
+header button,.aksi button{width:auto;margin:0;padding:5px 10px;font-size:13px}
+.hari{border-top:1px solid #b6c2e2;padding:12px 16px 12px 28px;position:relative}.hari:before{content:"";position:absolute;left:16px;top:0;bottom:0;border-left:2px solid #dc6b6b}
+.item{margin-bottom:10px;white-space:pre-wrap;overflow-wrap:anywhere}.aksi{display:flex;gap:8px;margin-top:4px}#pesan{min-height:24px;color:#b42318}[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Jurnal PKL</h1><button class="alt" id="keluar" hidden>Keluar</button></header>
+<div class="box"><div id="pesan" role="status"></div>
+<div id="masuk" hidden><input id="email" type="email" placeholder="Email" autocomplete="username"><input id="sandi" type="password" placeholder="Password" autocomplete="current-password">
+<button id="login">Masuk</button><input id="kode" placeholder="Kode undangan (cuma buat daftar)" autocomplete="off"><button class="alt" id="daftar">Daftar</button></div>
+<div id="form" hidden><input id="tgl" type="date"><textarea id="isi" rows="4" maxlength="2000" placeholder="Hari ini ngapain aja?"></textarea>
+<button id="simpan">Simpan</button><button class="alt" id="batal" hidden>Batal edit</button><button class="alt" id="salin">Salin semua rekap</button></div></div>
+<main id="daftarnya"></main>
+<script>
+const URL_="https://plrkdtrlumdhdxvaqheh.supabase.co",KEY="sb_publishable_SbnVdMT5mrEpT9NEFhhHkQ_YNjdQkgT";
+const $=id=>document.getElementById(id);let sesi=null,data=[],edit=null;
+try{sesi=JSON.parse(localStorage.getItem("sesi"))}catch(e){}
+const pesan=t=>$("pesan").textContent=t||"";
+function setSesi(s){sesi=s;s?localStorage.setItem("sesi",JSON.stringify(s)):localStorage.removeItem("sesi");$("masuk").hidden=!!s;$("form").hidden=$("keluar").hidden=!s;if(!s){data=[];tampil()}}
+async function api(path,method="GET",body,ulang=true){
+ let r;try{r=await fetch(URL_+path,{method,headers:{apikey:KEY,"Content-Type":"application/json",...(sesi?{Authorization:"Bearer "+sesi.access_token}:{})},body:body&&JSON.stringify(body)})}catch(e){throw Error("Gagal konek. Cek internet lu.")}
+ const t=await r.text(),j=t?JSON.parse(t):null;
+ if(r.status==401&&sesi&&ulang){const rt=sesi.refresh_token;sesi=null;try{setSesi(await api("/auth/v1/token?grant_type=refresh_token","POST",{refresh_token:rt},false))}catch(e){setSesi(null);throw Error("Sesi habis, masuk lagi ya.")}return api(path,method,body,false)}
+ if(!r.ok){const m=j.msg||j.error_description||j.message||"Error "+r.status;throw Error(/invalid login/i.test(m)?"Email atau password salah.":/database error/i.test(m)?"Kode undangan salah.":m)}return j}
+async function jalan(btn,fn){btn.disabled=true;pesan("");try{await fn()}catch(e){pesan(e.message)}btn.disabled=false}
+const hariIni=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const nama=t=>new Date(t+"T00:00:00").toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+async function muat(){data=await api("/rest/v1/kegiatan?select=id,tanggal,isi&order=tanggal.desc,created_at.asc");tampil()}
+function el(tag,teks,induk,kelas){const e=document.createElement(tag);e.textContent=teks;if(kelas)e.className=kelas;induk.appendChild(e);return e}
+function reset(){edit=null;$("isi").value="";$("batal").hidden=true;$("simpan").textContent="Simpan"}
+function tampil(){const m=$("daftarnya");m.textContent="";if(sesi&&!data.length)el("div","Belum ada catatan. Tulis kegiatan pertama lu di atas.",m,"box");
+ let tgl,bagian;for(const k of data){if(k.tanggal!=tgl){tgl=k.tanggal;bagian=el("section","",m,"hari");el("h2",nama(tgl),bagian)}
+ const it=el("div",k.isi,bagian,"item"),a=el("div","",it,"aksi");
+ el("button","Edit",a,"alt").onclick=()=>{edit=k.id;$("tgl").value=k.tanggal;$("isi").value=k.isi;$("batal").hidden=false;$("simpan").textContent="Simpan perubahan";scrollTo(0,0)};
+ const h=el("button","Hapus",a,"alt");h.onclick=()=>{if(confirm("Hapus catatan ini?"))jalan(h,async()=>{await api("/rest/v1/kegiatan?id=eq."+k.id,"DELETE");if(edit==k.id)reset();await muat()})}}}
+$("simpan").onclick=e=>jalan(e.target,async()=>{const isi=$("isi").value.trim(),tanggal=$("tgl").value;if(!isi||!tanggal)throw Error("Isi tanggal sama kegiatannya dulu.");
+ await api("/rest/v1/kegiatan"+(edit?"?id=eq."+edit:""),edit?"PATCH":"POST",{tanggal,isi});reset();pesan("Tersimpan di "+nama(tanggal));await muat()});
+$("batal").onclick=reset;
+$("salin").onclick=()=>{let tgl,s="";for(const k of [...data].reverse()){if(k.tanggal!=tgl){tgl=k.tanggal;s+="\n"+nama(tgl)+"\n"}s+="- "+k.isi+"\n"}
+ const t=el("textarea","",document.body);t.value=s.trim();t.select();document.execCommand("copy");t.remove();pesan("Rekap disalin.")};
+const akun=()=>({email:$("email").value.trim(),password:$("sandi").value});
+$("login").onclick=e=>jalan(e.target,async()=>{setSesi(await api("/auth/v1/token?grant_type=password","POST",akun()));$("sandi").value="";await muat()});
+$("daftar").onclick=e=>jalan(e.target,async()=>{const kode=$("kode").value.trim();if(!kode)throw Error("Isi kode undangan dulu.");const r=await api("/auth/v1/signup","POST",{...akun(),data:{kode}});if(r.access_token){setSesi(r);$("sandi").value=$("kode").value="";await muat()}else pesan("Akun jadi. Cek email lu, klik link konfirmasi, terus balik ke sini dan tekan Masuk.")});
+$("sandi").onkeydown=e=>{if(e.key==="Enter")$("login").click()};
+$("keluar").onclick=()=>{reset();setSesi(null)};
+$("tgl").value=hariIni();setSesi(sesi);if(sesi)muat().catch(e=>pesan(e.message));
+</script></body></html>
